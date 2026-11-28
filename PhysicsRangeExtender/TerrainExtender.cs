@@ -19,6 +19,8 @@ namespace PhysicsRangeExtender
 
         private static readonly object _publicProtectionOwner = new object();
         private static readonly HashSet<object> _protectionOwners = new HashSet<object>();
+        private const float TerrainLoadingCrashTolerance = 1000f;
+        private readonly Dictionary<Part, float> _originalCrashTolerances = new Dictionary<Part, float>();
         private static bool _previousCrashDamage;
         private static bool _previousUnbreakableJoints;
         private bool _initialLoading = true;
@@ -41,9 +43,24 @@ namespace PhysicsRangeExtender
             });
         }
 
+        internal static void SuspendLandedVesselLoading()
+        {
+            foreach (var state in VesselsLandedToLoad)
+            {
+                if (state.LandedState == LandedVesselsStates.Focusing ||
+                    state.LandedState == LandedVesselsStates.Focused ||
+                    state.LandedState == LandedVesselsStates.Lifted)
+                    state.RestoreLandedPosition();
+            }
+
+            VesselsLandedToLoad.Clear();
+        }
+
         public static void UpdateSphere()
         {
-            var pqs = FlightGlobals.currentMainBody.pqsController;
+            var body = FlightGlobals.currentMainBody;
+            var pqs = body == null ? null : body.pqsController;
+            if (pqs == null) return;
 
             pqs.detailAltitudeMax = Mathf.Max(PreSettings.GlobalRange * 1000f, 100000);
             pqs.visRadAltitudeMax = Mathf.Max(PreSettings.GlobalRange * 1000f, 100000);
@@ -65,6 +82,12 @@ namespace PhysicsRangeExtender
                 return;
             }
             if (!FlightGlobals.ready) return;
+            if (!PhysicsRangeExtender.ShouldLandedVesselsBeLoaded())
+            {
+                SuspendLandedVesselLoading();
+                FinishTerrainLoading();
+                return;
+            }
             if (FlightGlobals.currentMainBody == null) return;
             if (FlightGlobals.currentMainBody.pqsController == null) return;
             if (FlightGlobals.currentMainBody.pqsController.isBuildingMaps) return;
@@ -116,7 +139,7 @@ namespace PhysicsRangeExtender
                                 CameraManager.Instance.SetCameraFlight();
                             }
 
-                            MakingVesselPartsIndestructible(currentVessel);
+                            ProtectVesselParts(currentVessel);
 
                             PrepareLandedOrbitForFocus(currentVessel);
                             _focusedVessel = currentVessel;
@@ -214,6 +237,7 @@ namespace PhysicsRangeExtender
             }
             finally
             {
+                RestoreCrashTolerances();
                 SetNoCrashDamage(this, false);
                 _loading = false;
                 _tvel = null;
@@ -224,15 +248,31 @@ namespace PhysicsRangeExtender
         private void OnDestroy()
         {
             VesselsLandedToLoad.Clear();
+            RestoreCrashTolerances();
             SetNoCrashDamage(this, false);
         }
 
-        private static void MakingVesselPartsIndestructible(Vessel currentVessel)
+        private void ProtectVesselParts(Vessel vessel)
         {
-            foreach (var currentVesselPart in currentVessel.parts)
+            foreach (var part in vessel.parts)
             {
-                currentVesselPart.crashTolerance = Math.Max(currentVesselPart.crashTolerance, 1000);
+                if (part.crashTolerance >= TerrainLoadingCrashTolerance || _originalCrashTolerances.ContainsKey(part))
+                    continue;
+
+                _originalCrashTolerances.Add(part, part.crashTolerance);
+                part.crashTolerance = TerrainLoadingCrashTolerance;
             }
+        }
+
+        private void RestoreCrashTolerances()
+        {
+            foreach (var entry in _originalCrashTolerances)
+            {
+                if (entry.Key != null && entry.Key.crashTolerance == TerrainLoadingCrashTolerance)
+                    entry.Key.crashTolerance = entry.Value;
+            }
+
+            _originalCrashTolerances.Clear();
         }
 
         private static void PrepareLandedOrbitForFocus(Vessel vessel)
@@ -396,6 +436,8 @@ namespace PhysicsRangeExtender
             private double _latitude;
             private double _longitude;
             private double _altitude;
+            private bool _wasLanded;
+            private Vessel.Situations _initialSituation;
 
             public Vessel Vessel { get; set; }
             public LandedVesselsStates LandedState { get; set; }
@@ -410,6 +452,8 @@ namespace PhysicsRangeExtender
                 {
                     _initialPosition = value;
                     CaptureSurfaceAnchor();
+                    _wasLanded = Vessel != null && Vessel.Landed;
+                    if (_wasLanded) _initialSituation = Vessel.situation;
                 }
             }
 
@@ -428,6 +472,24 @@ namespace PhysicsRangeExtender
                 if (_anchorBody == null) CaptureSurfaceAnchor();
                 var position = _anchorBody.GetWorldSurfacePosition(_latitude, _longitude, _altitude);
                 return position + (position - _anchorBody.position).normalized * Vessel.vesselSize.magnitude;
+            }
+
+            internal void RestoreLandedPosition()
+            {
+                if (!_wasLanded || Vessel == null || !Vessel.loaded || _anchorBody == null ||
+                    Vessel.mainBody != _anchorBody) return;
+
+                // The temporary lift drops the landed flag. Restore the surface state before the
+                // safety ranges pack or unload the vessel during a change of reference frame.
+                Vessel.SetPosition(_anchorBody.GetWorldSurfacePosition(_latitude, _longitude, _altitude));
+                Vessel.SetWorldVelocity(Vector3d.zero);
+                Vessel.latitude = _latitude;
+                Vessel.longitude = _longitude;
+                Vessel.altitude = _altitude;
+                Vessel.Landed = true;
+                Vessel.situation = _initialSituation;
+                Vessel.GoOnRails();
+                Vessel.orbitDriver.SetOrbitMode(OrbitDriver.UpdateMode.IDLE);
             }
         }
     }

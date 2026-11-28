@@ -48,7 +48,7 @@ namespace PhysicsRangeExtender
             GameEvents.onShowUI.Add(GameUiEnable);
             _gameUiToggle = true;
             _guiGlobalRangeForVessels = PreSettings.GlobalRange.ToString();
-            _guiCamFixMultiplier = PreSettings.CamFixMultiplier.ToString(CultureInfo.InvariantCulture);
+            _guiCamFixMultiplier = PreSettings.CamFixMultiplier.ToString("R", CultureInfo.CurrentCulture);
         }
 
         private void OnDestroy()
@@ -61,12 +61,16 @@ namespace PhysicsRangeExtender
 
         private void RemoveToolbarButton()
         {
-            if (button == null) return;
+            if (button != null)
+            {
+                var launcher = ApplicationLauncher.Instance;
+                if (launcher != null) launcher.RemoveModApplication(button);
+                button = null;
+            }
 
-            var launcher = ApplicationLauncher.Instance;
-            if (launcher != null) launcher.RemoveModApplication(button);
-            button = null;
-            if (Fetch == this) HasAddedButton = false;
+            if (Fetch != this) return;
+            HasAddedButton = false;
+            GuiEnabled = false;
         }
 
         // ReSharper disable once InconsistentNaming
@@ -177,10 +181,10 @@ namespace PhysicsRangeExtender
                 _guiGlobalRangeForVessels = PreSettings.GlobalRange.ToString();
             }
 
-            if (float.TryParse(_guiCamFixMultiplier, out var parseCamFix))
+            if (PreSettings.TryParseCamFixMultiplier(_guiCamFixMultiplier, out var parseCamFix))
             {
                 PreSettings.CamFixMultiplier = parseCamFix;
-                _guiCamFixMultiplier = PreSettings.CamFixMultiplier.ToString(CultureInfo.InvariantCulture);
+                _guiCamFixMultiplier = PreSettings.CamFixMultiplier.ToString("R", CultureInfo.CurrentCulture);
             }
 
 

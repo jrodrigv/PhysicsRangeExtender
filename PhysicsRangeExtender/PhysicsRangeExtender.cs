@@ -70,7 +70,7 @@ namespace PhysicsRangeExtender
         private void ApplyPhysRangeOnLoad(Vessel data)
         {
             if (!PreSettings.ModEnabled) return;
-            if (PreSettings.TerrainExtenderEnabled) NewVesselIsLoaded(data);
+            if (PreSettings.TerrainExtenderEnabled && ShouldLandedVesselsBeLoaded()) NewVesselIsLoaded(data);
             ApplyRangesToVessels();
         }
 
@@ -213,7 +213,7 @@ namespace PhysicsRangeExtender
         ///     rotation) when the active vessel is going suborbital
         /// </summary>
         /// <returns> if landed vessel should be loaded</returns>
-        private static bool ShouldLandedVesselsBeLoaded()
+        internal static bool ShouldLandedVesselsBeLoaded()
         {
             var safetyMargin = 0.90f;
 
@@ -238,6 +238,7 @@ namespace PhysicsRangeExtender
         /// </summary>
         private void UnloadLandedVessels()
         {
+            TerrainExtender.SuspendLandedVesselLoading();
             var vesselsCount = FlightGlobals.VesselsLoaded.Count;
             ScreenMessages.PostScreenMessage(
                 "[PhysicsRangeExtender] Unloading landed vessels during active orbital fly.", 3f,

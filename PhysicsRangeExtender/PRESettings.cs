@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using UnityEngine;
 
 namespace PhysicsRangeExtender
@@ -32,7 +33,9 @@ namespace PhysicsRangeExtender
 
                 ConfigNode settings = fileNode.GetNode("PreSettings");
                 GlobalRange = int.Parse(settings.GetValue("GlobalRange"));
-                CamFixMultiplier = float.Parse(settings.GetValue("CamFixMultiplier"));
+                if (!TryParseCamFixMultiplier(settings.GetValue("CamFixMultiplier"), out var multiplier))
+                    throw new FormatException("Invalid CamFixMultiplier");
+                CamFixMultiplier = multiplier;
                 ModEnabled = bool.Parse(settings.GetValue("ModEnabled"));
                 TerrainExtenderEnabled = bool.Parse(settings.GetValue("TerrainExtenderEnabled"));
             }
@@ -40,6 +43,12 @@ namespace PhysicsRangeExtender
             {
                 Debug.Log("[PhysicsRangeExtender]: Failed to load settings config:" + ex.Message);
             }
+        }
+
+        internal static bool TryParseCamFixMultiplier(string value, out float multiplier)
+        {
+            return float.TryParse(value, NumberStyles.Float, CultureInfo.CurrentCulture, out multiplier) ||
+                   float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out multiplier);
         }
 
         public static void SaveConfig()
@@ -52,7 +61,7 @@ namespace PhysicsRangeExtender
                 ConfigNode settings = fileNode.GetNode("PreSettings");
 
                 settings.SetValue("GlobalRange", GlobalRange);
-                settings.SetValue("CamFixMultiplier", CamFixMultiplier);
+                settings.SetValue("CamFixMultiplier", CamFixMultiplier.ToString("R", CultureInfo.InvariantCulture));
                 settings.SetValue("ModEnabled", ModEnabled);
                 settings.SetValue("TerrainExtenderEnabled", TerrainExtenderEnabled);
                 fileNode.Save(SettingsConfigUrl);
