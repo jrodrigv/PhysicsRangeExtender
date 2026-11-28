@@ -29,10 +29,12 @@ namespace PhysicsRangeExtender
         private Vessel _tvel;
         private Vessel _focusedVessel;
 
+        internal static TerrainExtender Instance { get; private set; }
         public static List<VesselLandedState> VesselsLandedToLoad { get; set; } = new List<VesselLandedState>();
 
         private void Awake()
         {
+            Instance = this;
             GameEvents.onFlightReady.Add(OnFlightReady);
         }
 
@@ -88,16 +90,14 @@ namespace PhysicsRangeExtender
         {
             if (!PreSettings.ConfigLoaded || !PreSettings.ModEnabled || !PreSettings.TerrainExtenderEnabled)
             {
-                VesselsLandedToLoad.Clear();
-                FinishTerrainLoading();
+                CancelTerrainLoading();
                 return;
             }
             // The launch backup must capture the player's vessel before terrain processing changes focus.
             if (!_flightReady || !FlightGlobals.ready) return;
             if (!PhysicsRangeExtender.ShouldLandedVesselsBeLoaded())
             {
-                SuspendLandedVesselLoading();
-                FinishTerrainLoading();
+                CancelTerrainLoading();
                 return;
             }
             if (FlightGlobals.currentMainBody == null) return;
@@ -105,6 +105,12 @@ namespace PhysicsRangeExtender
             if (FlightGlobals.currentMainBody.pqsController.isBuildingMaps) return;
 
             ExtendTerrainForLandedVessels();
+        }
+
+        internal void CancelTerrainLoading()
+        {
+            SuspendLandedVesselLoading();
+            FinishTerrainLoading();
         }
 
         private void ExtendTerrainForLandedVessels()
@@ -264,6 +270,7 @@ namespace PhysicsRangeExtender
         private void OnDestroy()
         {
             GameEvents.onFlightReady.Remove(OnFlightReady);
+            if (Instance == this) Instance = null;
             VesselsLandedToLoad.Clear();
             RestoreCrashTolerances();
             SetNoCrashDamage(this, false);

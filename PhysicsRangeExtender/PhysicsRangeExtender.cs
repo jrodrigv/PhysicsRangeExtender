@@ -379,6 +379,10 @@ namespace PhysicsRangeExtender
 
         public static void RestoreStockRanges()
         {
+            // Restore the player's focus before stock ranges can unload a distant vessel in flight.
+            var terrainExtender = TerrainExtender.Instance;
+            if (terrainExtender != null) terrainExtender.CancelTerrainLoading();
+
             RestoreOriginThreshold();
             try
             {
