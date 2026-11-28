@@ -16,6 +16,7 @@ namespace PhysicsRangeExtender
         private const float ContentTop = 20;
         public static Gui Fetch;
         public static bool GuiEnabled;
+        public static bool HasAddedButton;
         private ApplicationLauncherButton button = null;
         private readonly float _incrButtonWidth = 26;
         private readonly float contentWidth = WindowWidth - 2 * LeftIndent;
@@ -31,7 +32,10 @@ namespace PhysicsRangeExtender
         private void Awake()
         {
             if (Fetch)
+            {
+                Fetch.RemoveToolbarButton();
                 Destroy(Fetch);
+            }
 
             Fetch = this;
         }
@@ -51,8 +55,18 @@ namespace PhysicsRangeExtender
         {
             GameEvents.onShowUI.Remove(GameUiEnable);
             GameEvents.onHideUI.Remove(GameUiDisable);
-            ApplicationLauncher.Instance.RemoveModApplication(this.button);
-            this.button = null;
+            RemoveToolbarButton();
+            if (Fetch == this) Fetch = null;
+        }
+
+        private void RemoveToolbarButton()
+        {
+            if (button == null) return;
+
+            var launcher = ApplicationLauncher.Instance;
+            if (launcher != null) launcher.RemoveModApplication(button);
+            button = null;
+            if (Fetch == this) HasAddedButton = false;
         }
 
         // ReSharper disable once InconsistentNaming
@@ -191,13 +205,14 @@ namespace PhysicsRangeExtender
 
         private void AddToolbarButton()
         {
-            if (null == this.button)
+            if (button == null && !HasAddedButton)
             {
                 Texture buttonTexture = GameDatabase.Instance.GetTexture("PhysicsRangeExtender/Textures/icon", false);
-                this.button = ApplicationLauncher.Instance.AddModApplication(
+                button = ApplicationLauncher.Instance.AddModApplication(
                         EnableGui, DisableGui, Dummy, Dummy, Dummy, Dummy,
                         ApplicationLauncher.AppScenes.ALWAYS, buttonTexture
                     );
+                HasAddedButton = button != null;
             }
         }
 

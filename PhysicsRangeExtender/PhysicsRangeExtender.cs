@@ -11,9 +11,15 @@ namespace PhysicsRangeExtender
         private static VesselRanges _baseRanges;
         private static VesselRanges.Situation _globalSituation;
         private static bool _unloadDueToReferenceFrameApplied;
+        private static FloatingOrigin _rangeOrigin;
+        private static float _previousOriginThreshold;
+        private static float _previousOriginThresholdSqr;
+        private static float _appliedOriginThreshold;
+        private static float _appliedOriginThresholdSqr;
 
         private static readonly float _initialClippingPlane = 0.21f;
         private bool _isSuborbital;
+        private bool _flightEventsRegistered;
 
         public List<Vessel> VesselToFreeze { get; set; } = new List<Vessel>();
 
@@ -23,20 +29,23 @@ namespace PhysicsRangeExtender
         private void Start()
         {
             if (!PreSettings.ConfigLoaded) return;
-            if (!PreSettings.ModEnabled) return;
-
-            TerrainExtender.UpdateSphere();
-            UpdateRanges();
+            if (PreSettings.ModEnabled)
+            {
+                TerrainExtender.UpdateSphere();
+                UpdateRanges();
+            }
 
             GameEvents.onVesselCreate.Add(ApplyPhysRange);
             GameEvents.onVesselLoaded.Add(ApplyPhysRangeOnLoad);
             GameEvents.onVesselSwitching.Add(ApplyPhysRange);
             GameEvents.onVesselGoOffRails.Add(ApplyPhysRange);
             GameEvents.onVesselSituationChange.Add(SituationChangeFixes);
+            _flightEventsRegistered = true;
         }
 
         private void SituationChangeFixes(GameEvents.HostedFromToAction<Vessel, Vessel.Situations> data)
         {
+            if (!PreSettings.ModEnabled) return;
             RefreshPqsWhenApproaching(data);
         }
 
@@ -60,38 +69,40 @@ namespace PhysicsRangeExtender
 
         private void ApplyPhysRangeOnLoad(Vessel data)
         {
-            NewVesselIsLoaded(data);
+            if (!PreSettings.ModEnabled) return;
+            if (PreSettings.TerrainExtenderEnabled) NewVesselIsLoaded(data);
             ApplyRangesToVessels();
         }
 
         private void OnDestroy()
         {
-            if (!PreSettings.ConfigLoaded) return;
-            if (!PreSettings.ModEnabled) return;
+            TerrainExtender.SetNoCrashDamage(this, false);
+            if (!_flightEventsRegistered) return;
             GameEvents.onVesselCreate.Remove(ApplyPhysRange);
             GameEvents.onVesselLoaded.Remove(ApplyPhysRangeOnLoad);
             GameEvents.onVesselSwitching.Remove(ApplyPhysRange);
             GameEvents.onVesselGoOffRails.Remove(ApplyPhysRange);
-            GameEvents.onVesselSituationChange.Add(SituationChangeFixes);
+            GameEvents.onVesselSituationChange.Remove(SituationChangeFixes);
+            _flightEventsRegistered = false;
+            _unloadDueToReferenceFrameApplied = false;
+            RestoreOriginThreshold();
         }
 
 
         private void NewVesselIsLoaded(Vessel vessel)
         {
-            if (vessel != null && !vessel.isActiveVessel && vessel.Landed && vessel.vesselType != VesselType.Debris && Vector3.Distance(vessel.CoM, FlightGlobals.ActiveVessel.CoM) > 2500)
-                if (TerrainExtender.VesselsLandedToLoad.All(x => x.Vessel != vessel))
-                    TerrainExtender.VesselsLandedToLoad.Add(new TerrainExtender.VesselLandedState
-                    {
-                        Vessel = vessel,
-                        InitialAltitude = vessel.altitude,
-                        InitialPosition = vessel.GetWorldPos3D(),
-                        LandedState = TerrainExtender.LandedVesselsStates.NotFocused
-                    }); ;
+            var activeVessel = FlightGlobals.ActiveVessel;
+            if (vessel != null && activeVessel != null && !vessel.isActiveVessel && vessel.Landed &&
+                vessel.vesselType != VesselType.Debris && Vector3.Distance(vessel.CoM, activeVessel.CoM) > 2500)
+            {
+                TerrainExtender.QueueLandedVessel(vessel);
+            }
         }
 
 
         private void ApplyPhysRange(Vessel data0, Vessel data1)
         {
+            if (!PreSettings.ModEnabled) return;
             CheckIfFreezeIsNeeded(data0, data1);
             ApplyRangesToVessels();
         }
@@ -100,7 +111,7 @@ namespace PhysicsRangeExtender
         {
             if (from.Landed && to.situation >= Vessel.Situations.SUB_ORBITAL)
             {
-                TerrainExtender.ActivateNoCrashDamage();
+                TerrainExtender.SetNoCrashDamage(this, true);
                 from.SetWorldVelocity(Vector3d.zero);
                 VesselToFreeze.Add(from);
                 VesselToFreeze.AddRange(FlightGlobals.VesselsLoaded.Where(x => x.LandedOrSplashed));
@@ -115,7 +126,12 @@ namespace PhysicsRangeExtender
 
         private void Update()
         {
-            if (!PreSettings.ModEnabled) return;
+            if (!PreSettings.ModEnabled)
+            {
+                VesselToFreeze.Clear();
+                TerrainExtender.SetNoCrashDamage(this, false);
+                return;
+            }
             UpdateNearClipPlane();
             AvoidReferenceFrameChangeIssues();
             FreezeLandedVesselWhenSwitching();
@@ -171,7 +187,7 @@ namespace PhysicsRangeExtender
             VesselToFreeze.RemoveAll(x => x == null);
             VesselToFreeze.RemoveAll(x => !x.loaded);
 
-            if (VesselToFreeze.Count == 0) TerrainExtender.DeactivateNoCrashDamage();
+            if (VesselToFreeze.Count == 0) TerrainExtender.SetNoCrashDamage(this, false);
             VesselToFreeze.ForEach(x => x?.SetWorldVelocity(Vector3d.zero));
         }
 
@@ -253,7 +269,7 @@ namespace PhysicsRangeExtender
         public static void UpdateRanges(bool updatingFromUi = false)
         {
             Debug.Log("[PhysicsRangeExtender]:  Updating ranges");
-            FloatingOrigin.fetch.threshold = Mathf.Pow(PreSettings.GlobalRange * 1000 * 1.20f, 2);
+            ApplyOriginThreshold(FloatingOrigin.fetch, PreSettings.GlobalRange * 1000f * 1.20f);
 
             if (updatingFromUi) TerrainExtender.UpdateSphere();
 
@@ -274,6 +290,39 @@ namespace PhysicsRangeExtender
                 subOrbital = _globalSituation
             };
             ApplyRangesToVessels(updatingFromUi);
+        }
+
+        private static void ApplyOriginThreshold(FloatingOrigin origin, float threshold)
+        {
+            if (origin != _rangeOrigin) RestoreOriginThreshold();
+            if (_rangeOrigin == null || !HasAppliedOriginThreshold(origin))
+            {
+                _rangeOrigin = origin;
+                _previousOriginThreshold = origin.threshold;
+                _previousOriginThresholdSqr = origin.thresholdSqr;
+            }
+
+            origin.threshold = threshold;
+            origin.thresholdSqr = threshold * threshold;
+            _appliedOriginThreshold = origin.threshold;
+            _appliedOriginThresholdSqr = origin.thresholdSqr;
+        }
+
+        private static bool HasAppliedOriginThreshold(FloatingOrigin origin)
+        {
+            return origin.threshold == _appliedOriginThreshold &&
+                   origin.thresholdSqr == _appliedOriginThresholdSqr;
+        }
+
+        private static void RestoreOriginThreshold()
+        {
+            if (_rangeOrigin != null && HasAppliedOriginThreshold(_rangeOrigin))
+            {
+                _rangeOrigin.threshold = _previousOriginThreshold;
+                _rangeOrigin.thresholdSqr = _previousOriginThresholdSqr;
+            }
+
+            _rangeOrigin = null;
         }
 
         private static void ApplyRangesToVessels(bool updatingFromUi = false)
@@ -313,6 +362,7 @@ namespace PhysicsRangeExtender
 
         public static void RestoreStockRanges()
         {
+            RestoreOriginThreshold();
             try
             {
                 FlightCamera.fetch.mainCamera.nearClipPlane = _initialClippingPlane;
