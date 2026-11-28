@@ -9,3 +9,20 @@ You might experience some of the following effects when the range is extended > 
 
 
 
+
+## Build
+
+Build with the .NET SDK and the managed assemblies from the KSP or Retooled player
+you want to target. Set `KSP_MANAGED_DIR` to its `KSP_x64_Data/Managed` directory,
+or pass `-p:KspManagedDir=<path>` to MSBuild.
+
+```powershell
+$env:KSP_MANAGED_DIR = 'C:\Games\KSP-Retooled\KSP_x64_Data\Managed'
+dotnet build PhysicsRangeExtender/PhysicsRangeExtender.sln -c Release
+```
+
+Copy `PhysicsRangeExtender/Distribution/GameData/PhysicsRangeExtender` into the
+player's `GameData` directory, then replace its `Plugins/PhysicsRangeExtender.dll`
+with `PhysicsRangeExtender/bin/Release/net472/PhysicsRangeExtender.dll`. When
+updating an existing installation, keep its `settings.cfg` if you want to retain
+your settings.
