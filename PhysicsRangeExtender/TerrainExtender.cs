@@ -23,12 +23,23 @@ namespace PhysicsRangeExtender
         private readonly Dictionary<Part, float> _originalCrashTolerances = new Dictionary<Part, float>();
         private static bool _previousCrashDamage;
         private static bool _previousUnbreakableJoints;
+        private bool _flightReady;
         private bool _initialLoading = true;
         private bool _loading;
         private Vessel _tvel;
         private Vessel _focusedVessel;
 
         public static List<VesselLandedState> VesselsLandedToLoad { get; set; } = new List<VesselLandedState>();
+
+        private void Awake()
+        {
+            GameEvents.onFlightReady.Add(OnFlightReady);
+        }
+
+        private void OnFlightReady()
+        {
+            _flightReady = true;
+        }
 
         internal static void QueueLandedVessel(Vessel vessel)
         {
@@ -81,7 +92,8 @@ namespace PhysicsRangeExtender
                 FinishTerrainLoading();
                 return;
             }
-            if (!FlightGlobals.ready) return;
+            // The launch backup must capture the player's vessel before terrain processing changes focus.
+            if (!_flightReady || !FlightGlobals.ready) return;
             if (!PhysicsRangeExtender.ShouldLandedVesselsBeLoaded())
             {
                 SuspendLandedVesselLoading();
@@ -251,6 +263,7 @@ namespace PhysicsRangeExtender
 
         private void OnDestroy()
         {
+            GameEvents.onFlightReady.Remove(OnFlightReady);
             VesselsLandedToLoad.Clear();
             RestoreCrashTolerances();
             SetNoCrashDamage(this, false);
