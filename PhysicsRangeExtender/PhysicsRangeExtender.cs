@@ -139,18 +139,28 @@ namespace PhysicsRangeExtender
 
         private void UpdateNearClipPlane()
         {
-            if (FlightGlobals.VesselsLoaded.Count > 1 &&
-                FlightGlobals.VesselsLoaded.Count(TerrainExtender.SortaLanded) >= 1)
+            var flightCamera = GetExternalFlightCamera();
+            var activeVessel = FlightGlobals.ActiveVessel;
+            if (flightCamera == null || activeVessel == null) return;
+
+            var camera = flightCamera.mainCamera;
+            var nearClipPlane = _initialClippingPlane;
+            if (FlightGlobals.VesselsLoaded.Count > 1 && FlightGlobals.VesselsLoaded.Any(TerrainExtender.SortaLanded))
             {
                 var distanceMultiplier =
                     _initialClippingPlane *
-                    (FlightGlobals.ActiveVessel.transform.position.sqrMagnitude / (4000f * 4000f)) *
+                    (activeVessel.transform.position.sqrMagnitude / (4000f * 4000f)) *
                     PreSettings.CamFixMultiplier;
 
-                FlightCamera.fetch.mainCamera.nearClipPlane = Mathf.Clamp(distanceMultiplier, _initialClippingPlane,
-                    _initialClippingPlane * 50f);
+                var targetVessel = flightCamera.vesselTarget != null ? flightCamera.vesselTarget : activeVessel;
+                var pivotDepth = Vector3.Dot(camera.transform.forward,
+                    flightCamera.GetPivot().position - camera.transform.position);
+                // Use the rendered camera position so the anti-flicker plane also stays clear while zooming.
+                var clearance = Mathf.Max(_initialClippingPlane, pivotDepth - targetVessel.vesselSize.magnitude);
+                var maxNearClipPlane = Mathf.Min(_initialClippingPlane * 50f, clearance);
+                nearClipPlane = Mathf.Clamp(distanceMultiplier, _initialClippingPlane, maxNearClipPlane);
 
-                if (Time.time - LastFlickeringTime > 60)
+                if (nearClipPlane > _initialClippingPlane && Time.time - LastFlickeringTime > 60)
                 {
                     ScreenMessages.PostScreenMessage(
                         "[PhysicsRangeExtender] Flickering correction is active, near camera plane is adapting.", 3f,
@@ -158,10 +168,16 @@ namespace PhysicsRangeExtender
                     LastFlickeringTime = Time.time;
                 }
             }
-            else
-            {
-                FlightCamera.fetch.mainCamera.nearClipPlane = _initialClippingPlane;
-            }
+
+            camera.nearClipPlane = nearClipPlane;
+        }
+
+        private static FlightCamera GetExternalFlightCamera()
+        {
+            var flightCamera = FlightCamera.fetch;
+            var cameraManager = CameraManager.Instance;
+            return flightCamera != null && flightCamera.mainCamera != null && cameraManager != null &&
+                   cameraManager.currentCameraMode == CameraManager.CameraMode.Flight ? flightCamera : null;
         }
 
         private void LateUpdate()
@@ -366,7 +382,8 @@ namespace PhysicsRangeExtender
             RestoreOriginThreshold();
             try
             {
-                FlightCamera.fetch.mainCamera.nearClipPlane = _initialClippingPlane;
+                var flightCamera = GetExternalFlightCamera();
+                if (flightCamera != null) flightCamera.mainCamera.nearClipPlane = _initialClippingPlane;
                 var vesselsCount = FlightGlobals.Vessels.Count;
 
                 for (var i = 0; i < vesselsCount; i++) FlightGlobals.Vessels[i].vesselRanges = new VesselRanges();
