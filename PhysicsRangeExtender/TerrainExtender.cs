@@ -101,7 +101,8 @@ namespace PhysicsRangeExtender
 
             VesselsLandedToLoad.RemoveAll(x => x.Vessel == null || !x.Vessel.loaded ||
                 x.Vessel.mainBody != FlightGlobals.currentMainBody ||
-                (x.LandedState == LandedVesselsStates.NotFocused && !SortaLanded(x.Vessel)));
+                (x.LandedState == LandedVesselsStates.NotFocused &&
+                    (x.Vessel.isActiveVessel || !SortaLanded(x.Vessel))));
 
             if (VesselsLandedToLoad.Count == 0)
             {
@@ -190,7 +191,10 @@ namespace PhysicsRangeExtender
                         }
                         else
                         {
-                            currentVessel.SetWorldVelocity(Vector3.zero);
+                            // Packing and ease-in can preserve the landed flag while the craft is still lifted.
+                            if (currentVessel.packed || currentVesselData.IsStillLifted())
+                                currentVesselData.RestoreLandedPosition();
+                            else currentVessel.SetWorldVelocity(Vector3.zero);
                             currentVesselData.LandedState = LandedVesselsStates.Landed;
                         }
 
@@ -474,21 +478,25 @@ namespace PhysicsRangeExtender
                 return position + (position - _anchorBody.position).normalized * Vessel.vesselSize.magnitude;
             }
 
+            internal bool IsStillLifted()
+            {
+                return _wasLanded && Vessel.altitude - _altitude > Math.Max(0.1, Vessel.vesselSize.magnitude * 0.5);
+            }
+
             internal void RestoreLandedPosition()
             {
                 if (!_wasLanded || Vessel == null || !Vessel.loaded || _anchorBody == null ||
                     Vessel.mainBody != _anchorBody) return;
 
-                // The temporary lift drops the landed flag. Restore the surface state before the
-                // safety ranges pack or unload the vessel during a change of reference frame.
-                Vessel.SetPosition(_anchorBody.GetWorldSurfacePosition(_latitude, _longitude, _altitude));
+                // Restore the surface state when the temporary lift cannot be lowered by physics.
                 Vessel.SetWorldVelocity(Vector3d.zero);
-                Vessel.latitude = _latitude;
-                Vessel.longitude = _longitude;
-                Vessel.altitude = _altitude;
                 Vessel.Landed = true;
                 Vessel.situation = _initialSituation;
                 Vessel.GoOnRails();
+                Vessel.SetPosition(_anchorBody.GetWorldSurfacePosition(_latitude, _longitude, _altitude));
+                Vessel.latitude = _latitude;
+                Vessel.longitude = _longitude;
+                Vessel.altitude = _altitude;
                 Vessel.orbitDriver.SetOrbitMode(OrbitDriver.UpdateMode.IDLE);
             }
         }
