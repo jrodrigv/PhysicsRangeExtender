@@ -1,3 +1,10 @@
+= v1.22.0
+- Built for KSP 1.12.5 and tested with KSP Retooled 1.13.0.
+- Preserve the position of distant landed vessels and restore control of the player's vessel after terrain loading.
+- Keep the original vessel in the launch backup and restore its focus before disabling extended ranges.
+- Correct close-range camera clipping and remove flight event callbacks when leaving flight.
+- Respect the player's decimal format and save settings in a portable format.
+
 = v1.21.0
 - Recompiled for KSP 1.12.2
 

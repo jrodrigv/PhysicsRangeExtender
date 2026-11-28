@@ -16,6 +16,7 @@ namespace PhysicsRangeExtender
         private const float ContentTop = 20;
         public static Gui Fetch;
         public static bool GuiEnabled;
+        public static bool HasAddedButton;
         private ApplicationLauncherButton button = null;
         private readonly float _incrButtonWidth = 26;
         private readonly float contentWidth = WindowWidth - 2 * LeftIndent;
@@ -31,7 +32,10 @@ namespace PhysicsRangeExtender
         private void Awake()
         {
             if (Fetch)
+            {
+                Fetch.RemoveToolbarButton();
                 Destroy(Fetch);
+            }
 
             Fetch = this;
         }
@@ -44,15 +48,29 @@ namespace PhysicsRangeExtender
             GameEvents.onShowUI.Add(GameUiEnable);
             _gameUiToggle = true;
             _guiGlobalRangeForVessels = PreSettings.GlobalRange.ToString();
-            _guiCamFixMultiplier = PreSettings.CamFixMultiplier.ToString(CultureInfo.InvariantCulture);
+            _guiCamFixMultiplier = PreSettings.CamFixMultiplier.ToString("R", CultureInfo.CurrentCulture);
         }
 
         private void OnDestroy()
         {
             GameEvents.onShowUI.Remove(GameUiEnable);
             GameEvents.onHideUI.Remove(GameUiDisable);
-            ApplicationLauncher.Instance.RemoveModApplication(this.button);
-            this.button = null;
+            RemoveToolbarButton();
+            if (Fetch == this) Fetch = null;
+        }
+
+        private void RemoveToolbarButton()
+        {
+            if (button != null)
+            {
+                var launcher = ApplicationLauncher.Instance;
+                if (launcher != null) launcher.RemoveModApplication(button);
+                button = null;
+            }
+
+            if (Fetch != this) return;
+            HasAddedButton = false;
+            GuiEnabled = false;
         }
 
         // ReSharper disable once InconsistentNaming
@@ -163,10 +181,10 @@ namespace PhysicsRangeExtender
                 _guiGlobalRangeForVessels = PreSettings.GlobalRange.ToString();
             }
 
-            if (float.TryParse(_guiCamFixMultiplier, out var parseCamFix))
+            if (PreSettings.TryParseCamFixMultiplier(_guiCamFixMultiplier, out var parseCamFix))
             {
                 PreSettings.CamFixMultiplier = parseCamFix;
-                _guiCamFixMultiplier = PreSettings.CamFixMultiplier.ToString(CultureInfo.InvariantCulture);
+                _guiCamFixMultiplier = PreSettings.CamFixMultiplier.ToString("R", CultureInfo.CurrentCulture);
             }
 
 
@@ -191,13 +209,14 @@ namespace PhysicsRangeExtender
 
         private void AddToolbarButton()
         {
-            if (null == this.button)
+            if (button == null && !HasAddedButton)
             {
                 Texture buttonTexture = GameDatabase.Instance.GetTexture("PhysicsRangeExtender/Textures/icon", false);
-                this.button = ApplicationLauncher.Instance.AddModApplication(
+                button = ApplicationLauncher.Instance.AddModApplication(
                         EnableGui, DisableGui, Dummy, Dummy, Dummy, Dummy,
                         ApplicationLauncher.AppScenes.ALWAYS, buttonTexture
                     );
+                HasAddedButton = button != null;
             }
         }
 
